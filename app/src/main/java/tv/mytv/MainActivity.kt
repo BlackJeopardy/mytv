@@ -258,6 +258,7 @@ class MainActivity : Activity() {
 
     private fun showPage(i: Int) {
         page = i.coerceIn(0, tabs.size - 1)
+        if (tabs[page].visibility != View.VISIBLE) page = 0 // e.g. Inputs on a box with no HDMI ports
         tabs.forEachIndexed { k, t -> t.isSelected = k == page }
         home.root.visibility = if (page == 0) View.VISIBLE else View.GONE
         appsPage.root.visibility = if (page == 1) View.VISIBLE else View.GONE
@@ -356,7 +357,20 @@ class MainActivity : Activity() {
 
     // ---- Inputs -------------------------------------------------------------------------
 
-    private fun reloadInputs() = inputsPage.bind(Inputs.load(this, demo))
+    /**
+     * Streaming boxes (Chromecast, Shield…) have no HDMI or AV inputs of their own, so the Inputs tab is
+     * hidden there. It comes back by itself if the system ever reports one.
+     */
+    private fun reloadInputs() {
+        val ports = Inputs.load(this, demo)
+        inputsPage.bind(ports)
+        val show = ports.isNotEmpty()
+        val tab = tabs.getOrNull(2) ?: return
+        if ((tab.visibility == View.VISIBLE) == show) return
+        val wasHere = page == 2
+        tab.visibility = if (show) View.VISIBLE else View.GONE
+        if (!show && wasHere) goHome()
+    }
 
     fun switchInput(port: Inputs.Port) {
         when {

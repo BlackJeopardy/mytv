@@ -19,7 +19,8 @@ Kotlin with plain Views and no third-party libraries. Minimum API 26 (Android 8.
   to reorder or remove), and Continue Watching from your Plex server.
 - **Apps**: every TV app with its own banner or icon. Hide apps you never use (hold OK → Hide).
 - **Inputs**: HDMI ports with drawn device pictures (game consoles, receiver, cable box, PC…); empty ports dim
-  and light up when something is plugged in. Rename and pick a device per port.
+  and light up when something is plugged in. Rename and pick a device per port. On streaming boxes with no
+  inputs of their own, the tab is hidden.
 - **Quick Settings** (gear or Menu): opens the TV's own Picture, Sound, Network and Restart screens, plus MyTV's
   options: background, transparency, weather, seasonal themes, location, Plex and favorites.
 - **Backgrounds**
