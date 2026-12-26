@@ -1,0 +1,23 @@
+# Build output
+.gradle/
+.kotlin/
+build/
+*.apk
+*.aab
+
+# Machine-specific
+local.properties
+.idea/
+*.iml
+.DS_Store
+
+# Signing secrets: never commit these
+keystore.properties
+*.jks
+*.keystore
+
+# Working copies of pictures (personal photos included); the shareable art is in artwork/
+backgrounds/
+
+# Working screenshots (some from the real TV, with a personal Plex library); README shots are in docs/
+preview/
