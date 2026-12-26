@@ -43,6 +43,7 @@ class MainActivity : Activity() {
     private lateinit var logoView: TextView
     private lateinit var gear: View
     private lateinit var quick: QuickSettings
+    private lateinit var forecastPanel: ForecastPanel
     private var pageInside = 0
     private lateinit var pages: FrameLayout
     private lateinit var home: HomePage
@@ -117,6 +118,7 @@ class MainActivity : Activity() {
         if (intent.getBooleanExtra("wxpreview", false)) handler.postDelayed({ startWxPreview() }, 1500)
         if (intent.getBooleanExtra("themepreview", false)) handler.postDelayed({ startThemePreview() }, 1500)
         if (intent.getBooleanExtra("fadetest", false)) handler.postDelayed({ startAmbient() }, 1500)
+        if (intent.getBooleanExtra("forecast", false)) handler.postDelayed({ openForecast() }, 800)
         handleHomeRequest(intent)
     }
 
@@ -155,6 +157,7 @@ class MainActivity : Activity() {
         stopThemePreview()
         stopTimelapse()
         home.endMove()
+        forecastPanel.close()
     }
 
     override fun onDestroy() {
@@ -181,6 +184,7 @@ class MainActivity : Activity() {
         if (intent.getBooleanExtra("wxpreview", false)) handler.postDelayed({ startWxPreview() }, 1500)
         if (intent.getBooleanExtra("themepreview", false)) handler.postDelayed({ startThemePreview() }, 1500)
         if (intent.getBooleanExtra("fadetest", false)) handler.postDelayed({ startAmbient() }, 1500)
+        if (intent.getBooleanExtra("forecast", false)) handler.postDelayed({ openForecast() }, 800)
         if (intent.hasExtra(EXTRA_SLOT)) { forcedSlot = intent.getIntExtra(EXTRA_SLOT, 0); applyBackground() }
         handleHomeRequest(intent)
     }
@@ -216,8 +220,9 @@ class MainActivity : Activity() {
         gear = IconButton(this, R.drawable.ic_settings).apply { setOnClickListener { quick.open(this) } }
         topBar.addView(gear,
             LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(22) })
-        wxLabel = label(15f, Ui.SUB, Ui.MEDIUM).apply { visibility = View.GONE }
-        topBar.addView(wxLabel, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(22) })
+        // The temperature by the clock: OK opens the forecast.
+        wxLabel = tab("").apply { visibility = View.GONE; setOnClickListener { openForecast() } }
+        topBar.addView(wxLabel, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
         clock = label(17f, Ui.TEXT, Ui.MEDIUM)
         topBar.addView(clock)
         column.addView(topBar)
@@ -233,10 +238,11 @@ class MainActivity : Activity() {
         root.addView(column, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
         quick = QuickSettings(this, root, column)
+        forecastPanel = ForecastPanel(this, root, column)
         // Passing over the tabs on the way to the gear shouldn't leave you on another page.
         root.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
             if (now != null && !inTopBar(now)) pageInside = page
-            if (now === gear && page != pageInside) showPage(pageInside)
+            if ((now === gear || now === wxLabel) && page != pageInside) showPage(pageInside)
         }
     }
 
@@ -276,6 +282,7 @@ class MainActivity : Activity() {
 
     private fun goHome() {
         home.endMove()
+        forecastPanel.close()
         quick.close()
         showPage(0)
         (home.root.getChildAt(4) as? ViewGroup)?.scrollTo(0, 0)
@@ -292,6 +299,12 @@ class MainActivity : Activity() {
     // ---- Remote -------------------------------------------------------------------------
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        // Number keys 1–9 open that favorite, from anywhere on Home (even while it's faded).
+        val n = Favorites.number(e.keyCode)
+        if (n > 0 && !home.isMoving) {
+            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) openFavorite(n)
+            return true
+        }
         // While the interface has faded for the screen saver, the first button just brings it back.
         if (ambient || swallowUp == e.keyCode) {
             if (e.action == KeyEvent.ACTION_DOWN && ambient) { wake(WAKE_MS); swallowUp = e.keyCode }
@@ -299,6 +312,7 @@ class MainActivity : Activity() {
             return true
         }
         noteActivity()
+        if (forecastPanel.isOpen) return forecastPanel.onKey(e)
         if (lapseLabel != null) { if (e.action == KeyEvent.ACTION_UP) stopTimelapse(); return true }
         if (wxPreviewLabel != null) { if (e.action == KeyEvent.ACTION_UP) stopWxPreview(); return true }
         if (themePreviewLabel != null) { if (e.action == KeyEvent.ACTION_UP) stopThemePreview(); return true }
@@ -350,6 +364,20 @@ class MainActivity : Activity() {
     }
 
     private fun favorites(): MutableList<String> = Favorites.get(this, apps)
+
+    private fun openFavorite(n: Int) {
+        val pkg = favorites().getOrNull(n - 1)
+        val app = apps.firstOrNull { it.pkg == pkg }
+        if (app == null) { toast("No favorite in spot $n"); return }
+        wake(0)
+        quick.close(); forecastPanel.close()
+        launch(app)
+    }
+
+    fun openForecast() {
+        quick.close()
+        forecastPanel.open()
+    }
 
     fun launch(app: AppEntry) {
         try { startActivity(app.launch) } catch (_: Exception) { toast("Couldn't open ${app.label}") }

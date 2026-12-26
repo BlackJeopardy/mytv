@@ -31,6 +31,8 @@ Kotlin with plain Views and no third-party libraries. Minimum API 26 (Android 8.
   - **Mountainous Mist**: 12 wallpapers from midnight to night, timed to your local sunrise, solar noon and sunset
     (or a fixed schedule), with a 0–30 s crossfade. Manual pick and a time-lapse preview included.
   - Drawn color presets, Plex artwork, or your own photo.
+- **Forecast**: OK on the temperature by the clock (or Quick Settings → Forecast) opens Now, 3-Day, 5-Day and
+  7-Day views with drawn, animated weather pictures. It moves to the next view every 8 minutes; Left/Right switch.
 - **Weather effects** over the background from the current conditions: drizzle to storms with lightning, snow,
   fog and drifting clouds tinted for the time of day. °F and mph.
 - **Seasonal themes** that switch on by themselves: Christmas lights, New Year's fireworks, Halloween
@@ -45,9 +47,20 @@ Kotlin with plain Views and no third-party libraries. Minimum API 26 (Android 8.
 Requires JDK 17 and the Android SDK (platform 35).
 
 ```sh
-./gradlew assembleDebug
-# app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleRelease   # app/build/outputs/apk/release/app-release.apk (shrunk, about 150 KB)
+./gradlew assembleDebug     # app/build/outputs/apk/debug/app-debug.apk
 ```
+
+The release build is signed from a `keystore.properties` file next to `settings.gradle.kts` (never committed):
+
+```properties
+storeFile=/path/to/your.keystore
+storePassword=…
+keyAlias=…
+keyPassword=…
+```
+
+Without it, the release build is unsigned. Keep your keystore backed up: updates must be signed with the same key.
 
 ## Install on a TV
 
@@ -55,7 +68,7 @@ Turn on Developer options and network (or USB) debugging on the TV, then:
 
 ```sh
 adb connect <tv-ip>:5555
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/release/app-release.apk
 tools/push-artwork.sh <tv-ip>:5555        # copies the Mist and Woodland Cottage pictures
 ```
 
@@ -82,6 +95,7 @@ adb shell settings put secure screensaver_components tv.mytv/.CottageDream
 | Key | Action |
 |---|---|
 | D-pad / OK | Move and open |
+| 1–9 | Open that favorite (1 = the first in Favorite Apps), from Home or straight from the screen saver |
 | Hold OK | App or favorite options (move, remove, hide, app info) |
 | Up from a page's first row | Back to its tab |
 | Menu, or the gear | Quick Settings |

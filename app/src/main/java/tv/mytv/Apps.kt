@@ -101,6 +101,22 @@ object Favorites {
         return first
     }
 
+    /** 1–9 for the remote's number keys (top row or keypad), else 0. */
+    fun number(keyCode: Int): Int = when (keyCode) {
+        in android.view.KeyEvent.KEYCODE_1..android.view.KeyEvent.KEYCODE_9 -> keyCode - android.view.KeyEvent.KEYCODE_0
+        in android.view.KeyEvent.KEYCODE_NUMPAD_1..android.view.KeyEvent.KEYCODE_NUMPAD_9 -> keyCode - android.view.KeyEvent.KEYCODE_NUMPAD_0
+        else -> 0
+    }
+
+    /** How to open favorite number [n] (1-based) without loading every app; null if there isn't one. */
+    fun launchIntent(ctx: Context, n: Int): Intent? {
+        val pkg = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
+            ?.split(',')?.filter { it.isNotBlank() }?.getOrNull(n - 1) ?: return null
+        val pm = ctx.packageManager
+        return (pm.getLeanbackLaunchIntentForPackage(pkg) ?: pm.getLaunchIntentForPackage(pkg))
+            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
     fun save(ctx: Context, order: List<String>) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, order.joinToString(",")).apply()
     }

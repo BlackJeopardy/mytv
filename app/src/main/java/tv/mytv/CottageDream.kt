@@ -12,10 +12,22 @@ class CottageDream : DreamService() {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        isInteractive = false
+        // Interactive so the number keys can open a favorite straight from the screen saver;
+        // every other button just ends it, as usual.
+        isInteractive = true
         isFullscreen = true
         isScreenBright = true
         scene = CottageScene(this).also { it.easeInClock = true; setContentView(it.root) }
+    }
+
+    override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean {
+        if (e.action == android.view.KeyEvent.ACTION_UP) {
+            val n = Favorites.number(e.keyCode)
+            val open = if (n > 0) Favorites.launchIntent(this, n) else null
+            if (open != null) try { startActivity(open) } catch (_: Exception) { }
+            finish()
+        }
+        return true
     }
 
     override fun onDreamingStarted() { super.onDreamingStarted(); scene?.start() }
