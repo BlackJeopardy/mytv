@@ -3,7 +3,8 @@ package tv.mytv
 import android.service.dreams.DreamService
 
 /**
- * MyTV's screen saver: the Woodland Cottage scene for today's season and time of day.
+ * MyTV's screen saver: any of the Home backgrounds (see [Saver]; by default the same one Home shows). The class keeps its old name because the TV's
+ * screen saver setting points to it.
  * Installing MyTV doesn't turn it on; it's chosen in the TV's own screen saver settings.
  * Any button on the remote ends it, as with any Android TV screen saver.
  */

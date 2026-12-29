@@ -53,11 +53,11 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- Woodland Cottage screen saver. Installing doesn't select it: that's the TV's screen saver setting. -->
+        <!-- MyTV screen saver (any Home background; the class keeps its old name). Installing doesn't select it: that's the TV's screen saver setting. -->
         <service
             android:name=".CottageDream"
             android:exported="true"
-            android:label="MyTV Woodland Cottage"
+            android:label="MyTV"
             android:permission="android.permission.BIND_DREAM_SERVICE">
             <intent-filter>
                 <action android:name="android.service.dreams.DreamService" />

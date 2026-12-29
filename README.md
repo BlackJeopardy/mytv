@@ -26,20 +26,24 @@ Kotlin with plain Views and no third-party libraries. Minimum API 26 (Android 8.
 - **Backgrounds**
   - **Woodland Cottage**: 24 scenes, one set per season (Spring, Summer, Autumn, Winter) plus Halloween week
     (Oct 25–31) and Christmas week (Dec 20–26), each at Dawn, Day, Dusk and Night. Seasons change on the 1st of
-    March, June, September and December. Lights flicker, water and snow glint, stars twinkle, mist drifts, and
-    snow, leaves, petals or fireflies fall depending on the season.
+    March, June, September and December. Lights flicker and mist drifts; the rest follows the real weather:
+    leaves (autumn) and petals (spring) blow down only when it's windy, fireflies come out on dry, calm
+    evenings, stars and sunlit dust only under a clear sky, water and snow glint only in sunlight, and snow
+    falls only when it's actually snowing.
   - **Mountainous Mist**: 12 wallpapers from midnight to night, timed to your local sunrise, solar noon and sunset
     (or a fixed schedule), with a 0–30 s crossfade. Manual pick and a time-lapse preview included.
   - Drawn color presets, Plex artwork, or your own photo.
 - **Forecast**: OK on the temperature by the clock (or Quick Settings → Forecast) opens Now, 3-Day, 5-Day and
   7-Day views with drawn, animated weather pictures. It moves to the next view every 8 minutes; Left/Right switch.
 - **Weather effects** over the background from the current conditions: drizzle to storms with lightning, snow,
-  fog and drifting clouds tinted for the time of day. °F and mph.
+  fog and soft drifting clouds tinted for the time of day, kept behind the shading so text stays readable. °F and mph.
 - **Seasonal themes** that switch on by themselves: Christmas lights, New Year's fireworks, Halloween
   jack-o'-lanterns (3D, candle-lit, drawn in code), Thanksgiving leaves, Valentine's hearts, Fourth of July fireworks,
   plus up to 10 birthdays, an anniversary and one custom celebration. A matching accent color follows the theme.
-- **Screen saver** ("MyTV Woodland Cottage"): the same scene Home is showing, with a clock, date and temperature.
-  A few seconds before the TV's screen saver is due, Home slowly fades everything but the background away, so
+- **Screen saver** ("MyTV"): by default the same background Home is showing, with a clock, date and temperature;
+  Quick Settings → Screen saver can pick any background instead. Every background works: Cottage and Mist follow the
+  sun, Time of day follows your photos, Plex artwork becomes a slideshow of Continue Watching, and presets and your
+  own photo get the live weather. A few seconds before the TV's screen saver is due, Home slowly fades everything but the background away, so
   the screen saver opens on exactly the same picture; when it ends, Home fades back in.
 
 ## Build

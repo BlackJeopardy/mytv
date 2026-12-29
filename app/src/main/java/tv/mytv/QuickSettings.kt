@@ -123,6 +123,7 @@ class QuickSettings(private val act: MainActivity, private val host: FrameLayout
             col.addView(row(R.drawable.ic_timer, "Wallpaper schedule", act.mistScheduleName(), small = true) { close(); act.chooseMistSchedule() })
             col.addView(row(R.drawable.ic_tune, "Transition", act.mistFadeName(), small = true) { close(); act.chooseMistFade() })
         }
+        col.addView(row(R.drawable.ic_timer, "Screen saver", act.screenSaverName(), small = true) { close(); act.chooseScreenSaver() })
         col.addView(row(R.drawable.ic_cloud, "Forecast", "Now · 3 · 5 · 7 days", small = true) { close(); act.openForecast() })
         col.addView(row(R.drawable.ic_cloud, "Weather effects", act.weatherName(), small = true) { close(); act.chooseWeather() })
         col.addView(row(R.drawable.ic_sparkle, "Seasonal themes", act.themeName(), small = true) { close(); act.chooseThemes() })

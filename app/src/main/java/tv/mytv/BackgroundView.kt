@@ -19,7 +19,7 @@ import android.widget.ImageView
  * The Home background: one of a few drawn color presets, or a picture (a wallpaper, a photo of the
  * user's, or Plex artwork), always under a dark scrim so the text and rows stay readable.
  *
- * Layers, bottom to top: drawn preset · current picture · incoming picture · scrim · weather.
+ * Layers, bottom to top: drawn preset · current picture · incoming picture · cottage effects · clouds · scrim · weather · theme.
  * The interface (text, tiles, tabs) is a separate layer above all of these.
  * A new picture fades in on the incoming layer; only that layer's opacity changes during the fade,
  * so nothing else on screen is redrawn, and the interface above stays put and usable.
@@ -60,10 +60,12 @@ class BackgroundView(ctx: Context) : FrameLayout(ctx) {
         addView(current, LayoutParams(-1, -1))
         addView(incoming, LayoutParams(-1, -1))
         addView(cottage, LayoutParams(-1, -1))
+        addView(weather.sky, LayoutParams(-1, -1)) // clouds under the scrim, so the text over them stays readable
         addView(scrim, LayoutParams(-1, -1))
         addView(weather, LayoutParams(-1, -1)) // over the scrim, still under the whole interface
         addView(theme, LayoutParams(-1, -1))
         incoming.alpha = 0f
+        weather.onChange = { cottage.weather(weather.condition, weather.windMph) }
         isFocusable = false
         descendantFocusability = FOCUS_BLOCK_DESCENDANTS
     }

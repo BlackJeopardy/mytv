@@ -29,7 +29,10 @@ import kotlin.random.Random
  *  - warm lights (windows, lanterns, jack-o'-lanterns, string lights), which then flicker;
  *  - bright cool highlights low in the picture (water, ice, snow), which then glint;
  *  - clear night sky, where faint stars twinkle.
- * On top come the season's particles (snow, leaves, petals, fireflies) and a slow drifting mist.
+ * On top come the season's particles and a slow drifting mist, all following the real weather
+ * ([weather]): falling snow comes only from the weather layer when it is actually snowing; leaves
+ * and petals fall only when it's windy; fireflies only on dry, fairly calm evenings; floating dust
+ * and stars only when the sky is clear; glints dim under a grey sky; mist thickens in fog and rain.
  * Nothing in the picture itself moves, so nothing can uncover unpainted background.
  */
 class CottageEffects(ctx: Context) : View(ctx) {
@@ -99,7 +102,26 @@ class CottageEffects(ctx: Context) : View(ctx) {
         }
     }
 
-    private enum class Fall { NONE, SNOW, LEAVES, PETALS, FIREFLIES, MOTES }
+    private enum class Fall { NONE, LEAVES, PETALS, FIREFLIES, MOTES }
+
+    /** Wind (mph) from which leaves and petals start to blow down. */
+    private val WINDY_LEAVES = 10
+    private val WINDY_PETALS = 8
+
+    private var sky = Sky.Condition.CLEAR
+    private var wind = 0
+    private val wet get() = sky in setOf(Sky.Condition.DRIZZLE, Sky.Condition.RAIN, Sky.Condition.HEAVY_RAIN, Sky.Condition.STORM)
+    private val snowing get() = sky == Sky.Condition.SNOW || sky == Sky.Condition.HEAVY_SNOW
+    private val clearSky get() = sky == Sky.Condition.CLEAR || sky == Sky.Condition.CLOUDY
+
+    /** The current weather (CLEAR and 0 when unknown or weather effects are off). */
+    fun weather(condition: Sky.Condition, windMph: Int) {
+        if (condition == sky && windMph == wind) return
+        sky = condition; wind = windMph.coerceAtLeast(0)
+        val newFall = fallFor(set, stage)
+        if (newFall != fall || count() != px.size) { fall = newFall; seed() }
+        invalidate()
+    }
 
     var running = false
         set(v) { field = v; if (v) invalidate() }
@@ -143,15 +165,29 @@ class CottageEffects(ctx: Context) : View(ctx) {
         invalidate()
     }
 
-    private fun fallFor(set: Cottage.Set, stage: Int) = when (set) {
-        Cottage.Set.WINTER, Cottage.Set.CHRISTMAS -> Fall.SNOW
-        Cottage.Set.AUTUMN, Cottage.Set.HALLOWEEN -> Fall.LEAVES
-        Cottage.Set.SPRING -> if (stage == Cottage.NIGHT) Fall.FIREFLIES else Fall.PETALS
-        Cottage.Set.SUMMER -> if (stage == Cottage.DUSK || stage == Cottage.NIGHT) Fall.FIREFLIES else Fall.MOTES
+    private fun fallFor(set: Cottage.Set, stage: Int): Fall {
+        val fireflies = !wet && !snowing && sky != Sky.Condition.FOG && wind < 15
+        return when (set) {
+            Cottage.Set.WINTER, Cottage.Set.CHRISTMAS -> Fall.NONE // snow falls only when it really snows (WeatherLayer)
+            Cottage.Set.AUTUMN, Cottage.Set.HALLOWEEN -> if (wind >= WINDY_LEAVES && !snowing) Fall.LEAVES else Fall.NONE
+            Cottage.Set.SPRING -> when {
+                stage == Cottage.NIGHT -> if (fireflies) Fall.FIREFLIES else Fall.NONE
+                wind >= WINDY_PETALS && !wet && !snowing -> Fall.PETALS
+                else -> Fall.NONE
+            }
+            Cottage.Set.SUMMER -> when {
+                stage == Cottage.DUSK || stage == Cottage.NIGHT -> if (fireflies) Fall.FIREFLIES else Fall.NONE
+                clearSky -> Fall.MOTES
+                else -> Fall.NONE
+            }
+        }
     }
 
+    /** Leaves and petals: more the harder it blows (a breeze brings a few, a gale a flurry). */
+    private fun windy(base: Int, from: Int) = (base * (0.6f + (wind - from).coerceIn(0, 20) / 10f)).toInt()
+
     private fun count() = when (fall) {
-        Fall.SNOW -> 95; Fall.LEAVES -> 16; Fall.PETALS -> 22
+        Fall.LEAVES -> windy(16, WINDY_LEAVES); Fall.PETALS -> windy(18, WINDY_PETALS)
         Fall.FIREFLIES -> if (set == Cottage.Set.SPRING) 14 else 34
         Fall.MOTES -> 24; Fall.NONE -> 0
     }
@@ -217,21 +253,27 @@ class CottageEffects(ctx: Context) : View(ctx) {
                 c.drawBitmap(g, null, dst, add)
             }
         }
-        // Glints on water, ice and snow: each one briefly flashes now and then.
+        // Glints on water, ice and snow: each one briefly flashes now and then. They need light:
+        // fainter under a grey sky, none in rain, snow or fog.
         val unit = h / 1080f
-        for (i in 0 until s.glints.size / 2) {
+        val shine = when {
+            clearSky -> 1f
+            sky == Sky.Condition.OVERCAST -> 0.4f
+            else -> 0f
+        }
+        if (shine > 0f) for (i in 0 until s.glints.size / 2) {
             val cycle = 3.5f + (i % 7) * 0.6f
             val ph = ((t + i * 0.731f) % cycle) / 0.9f
             if (ph >= 1f) continue
             val a = sin(ph * PI.toFloat())
             val x = s.glints[i * 2] * w; val y = s.glints[i * 2 + 1] * h
             val len = (5f + 4f * (i % 3)) * unit * a
-            dot.color = Color.WHITE; dot.alpha = (230 * a * fade).toInt(); dot.strokeWidth = 1.6f * unit
+            dot.color = Color.WHITE; dot.alpha = (230 * a * fade * shine).toInt(); dot.strokeWidth = 1.6f * unit
             c.drawLine(x - len, y, x + len, y, dot); c.drawLine(x, y - len, x, y + len, dot)
             c.drawCircle(x, y, 1.8f * unit, dot)
         }
-        // Faint twinkling stars in clear night sky.
-        for (i in 0 until s.sky.size / 2) {
+        // Faint twinkling stars in clear night sky (hidden when clouds cover it).
+        if (clearSky) for (i in 0 until s.sky.size / 2) {
             val a = 0.5f + 0.5f * sin(t * (0.8f + (i % 5) * 0.35f) + i * 2.3f)
             dot.color = 0xFFEAF0FF.toInt(); dot.alpha = (40 + 170 * a * a * fade).toInt().coerceIn(0, 255)
             c.drawCircle(s.sky[i * 2] * w, s.sky[i * 2 + 1] * h, (0.9f + 0.9f * (i % 3) / 2f) * unit, dot)
@@ -241,7 +283,12 @@ class CottageEffects(ctx: Context) : View(ctx) {
     /** Two or three slow, faint mist banks low across the forest floor, strongest at dawn and night. */
     private fun drawMist(c: Canvas, t: Float, w: Float, h: Float) {
         val g = fogBlob ?: return
-        val strength = when (stage) { Cottage.DAWN -> 0.32f; Cottage.NIGHT -> 0.2f; Cottage.DUSK -> 0.16f; else -> 0.1f }
+        val base = when (stage) { Cottage.DAWN -> 0.32f; Cottage.NIGHT -> 0.2f; Cottage.DUSK -> 0.16f; else -> 0.1f }
+        val strength = when {
+            sky == Sky.Condition.FOG -> base + 0.25f
+            wet -> base + 0.08f
+            else -> base
+        }
         for (i in 0 until 5) {
             val speed = 0.006f + 0.003f * i
             val x = (((t * speed + i * 0.29f) % 1.4f) - 0.2f) * w
@@ -257,21 +304,13 @@ class CottageEffects(ctx: Context) : View(ctx) {
         val unit = h / 1080f
         val dim = when (stage) { Cottage.DAY -> 1f; Cottage.DAWN -> 0.85f; Cottage.DUSK -> 0.78f; else -> 0.55f }
         when (fall) {
-            Fall.SNOW -> {
-                dot.color = Color.WHITE
-                for (i in px.indices) {
-                    py[i] += dt * (0.025f + 0.05f * pz[i])
-                    px[i] += dt * 0.012f * sin(t * 0.7f + pa[i])
-                    if (py[i] > 1.02f) { py[i] = -0.02f; px[i] = rnd.nextFloat() }
-                    dot.alpha = (255 * dim * (0.45f + 0.5f * pz[i])).toInt()
-                    c.drawCircle(wrap(px[i]) * w, py[i] * h, (1.5f + 3.2f * pz[i]) * unit, dot)
-                }
-            }
             Fall.LEAVES, Fall.PETALS -> {
                 val petals = fall == Fall.PETALS
+                // Carried sideways by the wind: a 10 mph breeze drifts them, 30 mph sends them flying.
+                val push = 0.012f * (wind / 10f).coerceIn(0.5f, 3f)
                 for (i in px.indices) {
                     py[i] += dt * (if (petals) 0.018f + 0.02f * pz[i] else 0.03f + 0.035f * pz[i])
-                    px[i] += dt * ((if (petals) 0.02f else 0.008f) + 0.03f * sin(t * 0.9f + pa[i]))
+                    px[i] += dt * ((if (petals) 0.6f else 1f) * push * (0.6f + 0.8f * pz[i]) + 0.03f * sin(t * 0.9f + pa[i]))
                     if (py[i] > 1.05f) { py[i] = -0.05f; px[i] = rnd.nextFloat() }
                     val s = (if (petals) 5f else 11f) * (0.6f + 0.6f * pz[i]) * unit
                     dot.color = shade(pc[i], dim); dot.alpha = if (petals) 220 else 235

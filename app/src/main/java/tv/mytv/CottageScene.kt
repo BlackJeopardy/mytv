@@ -18,7 +18,8 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 /**
- * The Woodland Cottage scene for the screen saver ([CottageDream]) and its preview screen.
+ * The screen saver's scene ([CottageDream]) and its preview screen: any Home background, as [Saver]
+ * picks (by default the same one Home shows).
  *
  * It uses the very same background view as Home (picture, cottage animation, weather, seasonal
  * decorations) with Home's darkening removed, so when Home fades its interface away just before the
@@ -45,12 +46,27 @@ class CottageScene(private val ctx: Context) {
     /** Hold one picture instead of following the date and time (preview only). */
     var fixed: Pair<Cottage.Set, Int>? = null
 
+    /** Use this weather instead of the real reading (preview only): condition and wind in mph. */
+    var forcedWeather: Pair<Sky.Condition, Int>? = null
+
+    /** Show this scene regardless of the setting (preview only). */
+    var forcedChoice: String? = null
+
+    /** The background being shown: "cottage", "mist", "timeofday", "photo", "plex" or a preset. */
+    private var key = "cottage"
+    private var shownMist = -1
+    private var shownSlot = -1
+    private var plexArt: List<String> = emptyList()
+    private var plexAt = 0L
+    private var plexNext = 0
+
     /** Fade the clock in after the scene appears (the screen saver), rather than showing it at once. */
     var easeInClock = false
 
     init {
         root.addView(bg, FrameLayout.LayoutParams(-1, -1))
         bg.scrimView.alpha = 0f
+        bg.weather.cloudStrength = 0.6f // no scrim here, so lighter clouds: a haze, not a white band
         val d = ctx.resources.displayMetrics.density
         fun style(v: TextView, sp: Float, face: Typeface) {
             v.textSize = sp; v.typeface = face; v.setTextColor(Color.WHITE)
@@ -61,16 +77,21 @@ class CottageScene(private val ctx: Context) {
         date.alpha = 0.9f
         box.orientation = LinearLayout.VERTICAL
         box.addView(time); box.addView(date)
-        // A soft shade behind the clock so it reads over busy branches.
+        // A soft shade behind the clock so it reads over busy branches. It's a full-screen layer with
+        // an oval that fades to nothing well inside it: a shade cut off by its edge shows as a
+        // straight line on a smooth sky.
         val shade = object : View(ctx) {
             private val p = Paint()
             override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-                p.shader = RadialGradient(w * 0.32f, h * 0.42f, w * 0.62f,
-                    intArrayOf(0x8C000000.toInt(), 0x40000000, 0), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+                val cx = 200 * d; val cy = 110 * d; val r = 400 * d
+                p.shader = RadialGradient(cx, cy, r,
+                    intArrayOf(0x8C000000.toInt(), 0x40000000, 0), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP).apply {
+                    setLocalMatrix(android.graphics.Matrix().apply { setScale(1f, 0.5f, cx, cy) })
+                }
             }
             override fun onDraw(c: Canvas) { c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p) }
         }
-        clockLayer.addView(shade, FrameLayout.LayoutParams((620 * d).toInt(), (260 * d).toInt(), Gravity.TOP or Gravity.START))
+        clockLayer.addView(shade, FrameLayout.LayoutParams(-1, -1))
         clockLayer.addView(box, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
             leftMargin = (56 * d).toInt(); topMargin = (40 * d).toInt()
         })
@@ -80,6 +101,9 @@ class CottageScene(private val ctx: Context) {
     fun start() {
         if (running) return
         running = true
+        key = Saver.sceneKey(ctx, forcedChoice ?: Saver.choice(ctx))
+        shown = null; shownMist = -1; shownSlot = -1
+        if (key != "cottage") bg.cottage.clear()
         bg.cottage.running = true
         bg.weather.running = true
         bg.theme.running = true
@@ -89,7 +113,7 @@ class CottageScene(private val ctx: Context) {
             clockLayer.animate().alpha(1f).setStartDelay(1_500).setDuration(3_000).start()
         }
         tickClock()
-        if (timelapse) step() else showDue(0)
+        if (timelapse && key == "cottage") step() else showDue(0)
     }
 
     fun stop() {
@@ -103,19 +127,130 @@ class CottageScene(private val ctx: Context) {
     /** The same weather and seasonal decorations Home shows, following the same settings. */
     private fun applyWeatherAndTheme() {
         val r = Sky.cached(ctx)
-        bg.weather.condition = if (Sky.effectsOn(ctx) && r != null) r.condition else Sky.Condition.CLEAR
-        bg.weather.windMph = r?.windMph ?: 0
+        val f = forcedWeather
+        bg.weather.condition = f?.first ?: if (Sky.effectsOn(ctx) && r != null) r.condition else Sky.Condition.CLEAR
+        bg.weather.windMph = f?.second ?: r?.windMph ?: 0
         bg.theme.kind = if (Themes.enabled(ctx)) Themes.forDate(ctx)?.kind else null
     }
 
     private fun showDue(fadeMs: Long) {
         if (!running) return
+        when (key) {
+            "cottage" -> {}
+            "mist" -> { showMistDue(fadeMs); return }
+            "timeofday" -> { showTimeOfDayDue(); return }
+            "plex" -> { showPlexDue(); return }
+            "photo" -> { showPhoto(); return }
+            else -> { showPreset(); return }
+        }
         val pick = fixed
         if (pick != null) { show(pick.first, pick.second, fadeMs); return }
         val n = Cottage.now(ctx)
         show(n.set, n.stage, fadeMs)
         val wait = (n.nextChange - System.currentTimeMillis()).coerceIn(1_000L, 30 * 60_000L) + 500
         handler.postDelayed({ applyWeatherAndTheme(); showDue(20_000) }, wait)
+    }
+
+    /** The Mist wallpaper due now, on the same schedule (solar, fixed or manual) Home uses. */
+    private fun showMistDue(fadeMs: Long) {
+        val n = Mist.now(ctx)
+        if (n.index != shownMist) {
+            val f = Mist.file(ctx, n.index)
+            if (f == null) { date.text = "Mountainous Mist pictures aren't on this TV yet."; return }
+            val ticket = ++loading
+            Images.file(f, ctx.resources.displayMetrics.widthPixels, fullColor = true) { b ->
+                if (b == null || ticket != loading || !running) return@file
+                shownMist = n.index
+                bg.weather.cloudColor = Mist.cloudColor(n.index)
+                bg.setPicture(b, fadeMs)
+            }
+        }
+        val wait = (n.nextChange - System.currentTimeMillis()).coerceIn(1_000L, 30 * 60_000L) + 500
+        handler.postDelayed({ applyWeatherAndTheme(); showDue(Mist.fadeSeconds(ctx) * 1000L) }, wait)
+    }
+
+    private val screenW get() = ctx.resources.displayMetrics.widthPixels
+
+    /** A picture file, with clouds colored by the clock; [onFail] if it can't be read. */
+    private fun showFile(f: java.io.File, fadeMs: Long, onFail: () -> Unit = { bg.setPreset("midnight") }) {
+        val ticket = ++loading
+        Images.file(f, screenW, fullColor = true) { b ->
+            if (ticket != loading || !running) return@file
+            if (b == null) { onFail(); return@file }
+            bg.weather.cloudColor = WeatherLayer.Clouds.now()
+            bg.setPicture(b, fadeMs)
+        }
+    }
+
+    /** Pictures that never change on their own: just keep the weather and cloud color current. */
+    private fun refreshLater() {
+        handler.postDelayed({
+            if (!running) return@postDelayed
+            applyWeatherAndTheme(); bg.weather.cloudColor = WeatherLayer.Clouds.now(); refreshLater()
+        }, 15 * 60_000L)
+    }
+
+    private fun showPreset() {
+        bg.weather.cloudColor = WeatherLayer.Clouds.now()
+        bg.setPreset(key)
+        refreshLater()
+    }
+
+    private fun showPhoto() {
+        val f = Saver.photoFile(ctx)
+        if (f == null) bg.setPreset("midnight") else showFile(f, 0)
+        refreshLater()
+    }
+
+    /** Your six photos, on the same schedule Home uses. */
+    private fun showTimeOfDayDue() {
+        val slot = TimeOfDay.slotNow()
+        if (slot != shownSlot) {
+            val f = TimeOfDay.file(ctx, slot)
+            if (f == null) bg.setPreset("midnight")
+            else {
+                val fadeMs = if (shownSlot == -1) 0L else 3_000L
+                shownSlot = slot
+                showFile(f, fadeMs) { shownSlot = -1; bg.setPreset("midnight") }
+            }
+        }
+        handler.postDelayed({ applyWeatherAndTheme(); showTimeOfDayDue() }, TimeOfDay.millisToNextSlot() + 500)
+    }
+
+    /**
+     * Plex: a slow slideshow of the artwork from Continue Watching, starting with the show Home has
+     * behind it. The list is fetched from the server and refreshed every 15 minutes.
+     */
+    private fun showPlexDue() {
+        val now = System.currentTimeMillis()
+        if (plexArt.isEmpty() || now - plexAt > 15 * 60_000L) {
+            Thread {
+                val items = Plex.continueWatching(ctx)
+                val art = items?.mapNotNull { Plex.backdrop(ctx, it) }?.distinct().orEmpty()
+                handler.post {
+                    if (!running) return@post
+                    if (items != null) { plexArt = art; plexAt = System.currentTimeMillis() }
+                    if (plexArt.isEmpty()) { bg.setPreset("midnight"); handler.postDelayed({ showPlexDue() }, 5 * 60_000L) }
+                    else nextPlex()
+                }
+            }.start()
+        } else nextPlex()
+    }
+
+    private fun nextPlex() {
+        if (!running || plexArt.isEmpty()) return
+        val first = plexNext == 0
+        val url = plexArt[plexNext % plexArt.size]
+        plexNext = (plexNext + 1) % plexArt.size
+        val ticket = ++loading
+        Images.bitmap(url) { b ->
+            if (ticket != loading || !running) return@bitmap
+            if (b != null) {
+                bg.weather.cloudColor = WeatherLayer.Clouds.now()
+                bg.setPicture(b, if (first) 0 else 4_000)
+            }
+        }
+        handler.postDelayed({ applyWeatherAndTheme(); showPlexDue() }, 45_000L)
     }
 
     private fun step() {

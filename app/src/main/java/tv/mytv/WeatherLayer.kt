@@ -18,27 +18,55 @@ import kotlin.random.Random
 
 /**
  * Weather drawn over the background picture (the interface sits above it, so text is never covered):
- * soft clouds drifting across the sky; a dimming tint; falling rain streaks; drifting snow; low fog;
+ * soft clouds drifting across the sky (drawn by [sky], a separate layer placed under the scrim so the
+ * darkening behind the text also dims them); a dimming tint; falling rain streaks; drifting snow; low fog;
  * and a soft lightning flicker in storms. Clear skies draw nothing and use no time at all.
  * Animates at about 30 frames a second, only while [running] is true (Home on screen).
  */
 class WeatherLayer(ctx: Context) : View(ctx) {
 
     var condition: Sky.Condition = Sky.Condition.CLEAR
-        set(v) { if (field != v) { field = v; reset() } }
+        set(v) { if (field != v) { field = v; reset(); onChange?.invoke() } }
 
     /** Wind in mph: slants the rain and pushes the snow. */
     var windMph = 0
-        set(v) { field = v.coerceIn(0, 40) }
+        set(v) { val n = v.coerceIn(0, 40); if (field != n) { field = n; onChange?.invoke() } }
+
+    /** Overall cloud opacity, 0–1: lower where nothing darkens the scene (the screen saver has no scrim). */
+    var cloudStrength = 1f
+        set(v) { field = v.coerceIn(0f, 1f); sky.invalidate() }
+
+    /** Called when [condition] or [windMph] changes, so the scene's own effects can follow the weather. */
+    var onChange: (() -> Unit)? = null
 
     /** Cloud color for the time of day: [Clouds.DAY], [Clouds.DUSK] or [Clouds.NIGHT]. */
     var cloudColor = Clouds.DAY
-        set(v) { if (field != v) { field = v; cloudPaint.colorFilter = PorterDuffColorFilter(v, PorterDuff.Mode.SRC_IN); invalidate() } }
+        set(v) { if (field != v) { field = v; cloudPaint.colorFilter = PorterDuffColorFilter(v, PorterDuff.Mode.SRC_IN); sky.invalidate() } }
+
+    /** The clouds, as their own layer: [BackgroundView] puts it under the scrim. Moved by this layer's frames. */
+    val sky: View = object : View(ctx) {
+        private var skyLast = 0L
+        override fun hasOverlappingRendering() = false
+        override fun onDraw(c: Canvas) {
+            val w = width.toFloat(); val h = height.toFloat()
+            if (w <= 0f || h <= 0f || cloudCount == 0) { skyLast = 0L; return }
+            val now = SystemClock.uptimeMillis()
+            val dt = if (skyLast == 0L || !running) 0f else ((now - skyLast).coerceAtMost(100)) / 1000f
+            skyLast = now
+            drawClouds(c, w, h, dt)
+        }
+    }
 
     object Clouds {
         const val DAY = 0xFFF1F4F9.toInt()
         const val DUSK = 0xFFC7B4C6.toInt()
         const val NIGHT = 0xFF56657E.toInt()
+
+        /** By the clock, for pictures with no time of day of their own. */
+        fun now(): Int {
+            val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+            return when { h < 5 || h >= 20 -> NIGHT; h < 7 || h >= 17 -> DUSK; else -> DAY }
+        }
     }
 
     var running = false
@@ -66,7 +94,8 @@ class WeatherLayer(ctx: Context) : View(ctx) {
     // Clouds: a few soft cloud shapes made once, drifting slowly left to right, kept in the top
     // quarter of the screen (a dense sky may run off the top edge).
     private val SKY_BAND = 0.25f
-    private val SQUASH = 0.55f
+    private val SQUASH = 0.62f
+    private val SPRITE_W = 512; private val SPRITE_H = 256
     private val cloudPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = PorterDuffColorFilter(Clouds.DAY, PorterDuff.Mode.SRC_IN) }
     private var sprites: List<Bitmap> = emptyList()
     private var cloudCount = 0
@@ -74,17 +103,24 @@ class WeatherLayer(ctx: Context) : View(ctx) {
     private var cs = FloatArray(0); private var ca = FloatArray(0); private var ci = IntArray(0)
     private val dst = RectF()
 
-    /** A white puff cluster on transparent, used as a mask that [cloudPaint] colors. */
+    /**
+     * A white puff cluster on transparent, used as a mask that [cloudPaint] colors. Every puff fades to
+     * nothing inside the bitmap's edges: a puff cut off by an edge shows as a straight line in the sky.
+     */
     private fun makeSprite(seed: Int): Bitmap {
-        val w = 512; val h = 192
+        val w = SPRITE_W; val h = SPRITE_H
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
         val r = Random(seed)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        repeat(16) {
-            val x = w * (0.18f + r.nextFloat() * 0.64f)
-            val y = h * (0.45f + r.nextFloat() * 0.25f)
-            val rad = h * (0.22f + r.nextFloat() * 0.26f) * (1f - kotlin.math.abs(x / w - 0.5f))
+        repeat(18) {
+            val x = w * (0.15f + r.nextFloat() * 0.70f)
+            // Puffs nearer the middle sit higher, so the cluster has a rounded top and an uneven base.
+            val mid = 1f - kotlin.math.abs(x / w - 0.5f) * 2f
+            val y = h * (0.62f - 0.14f * mid + (r.nextFloat() - 0.5f) * 0.16f)
+            val want = h * (0.16f + r.nextFloat() * 0.18f) * (0.55f + 0.45f * mid)
+            val rad = minOf(want, x - 1f, w - x - 1f, y - 1f, h - y - 1f)
+            if (rad < 4f) return@repeat
             p.shader = RadialGradient(x, y, rad, intArrayOf(0x8CFFFFFF.toInt(), 0x40FFFFFF, 0x00FFFFFF), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
             c.drawCircle(x, y, rad, p)
         }
@@ -111,12 +147,13 @@ class WeatherLayer(ctx: Context) : View(ctx) {
             val bottom = (h * SKY_BAND - ch).coerceAtLeast(top)
             cy[i] = top + rnd.nextFloat() * (bottom - top)
             cs[i] = w * (0.004f + rnd.nextFloat() * 0.006f) // a slow drift: 4–10 minutes to cross the screen
-            ca[i] = if (dense) 0.7f + rnd.nextFloat() * 0.3f else 0.55f + rnd.nextFloat() * 0.35f
+            // The scrim over the clouds keeps the text readable, so they can stay fairly solid.
+            ca[i] = if (dense) 0.80f + rnd.nextFloat() * 0.20f else 0.65f + rnd.nextFloat() * 0.25f
             ci[i] = i % 3
         }
     }
 
-    private fun cloudHeight(i: Int) = cw[i] * 192f / 512f * SQUASH
+    private fun cloudHeight(i: Int) = cw[i] * SPRITE_H / SPRITE_W * SQUASH
 
     private fun drawClouds(c: Canvas, w: Float, h: Float, dt: Float) {
         val push = 1f + windMph / 20f
@@ -126,7 +163,7 @@ class WeatherLayer(ctx: Context) : View(ctx) {
             val s = sprites[ci[i]]
             val ch = cloudHeight(i)
             dst.set(cx[i], cy[i], cx[i] + cw[i], cy[i] + ch)
-            cloudPaint.alpha = (255 * ca[i]).toInt()
+            cloudPaint.alpha = (255 * ca[i] * cloudStrength).toInt()
             c.drawBitmap(s, null, dst, cloudPaint)
         }
     }
@@ -153,6 +190,7 @@ class WeatherLayer(ctx: Context) : View(ctx) {
         flashStart = -1L
         fogFor = 0
         invalidate()
+        sky.invalidate()
         if (running && animated) postInvalidateOnAnimation()
     }
 
@@ -197,7 +235,7 @@ class WeatherLayer(ctx: Context) : View(ctx) {
             c.drawRect(0f, 0f, w, h, tint)
         }
 
-        if (cloudCount > 0) drawClouds(c, w, h, dt)
+        if (cloudCount > 0) sky.invalidate()
         if (condition == Sky.Condition.FOG) drawFog(c, w, h, now)
         if (isRain) drawRain(c, w, h, dt)
         if (isSnow) drawSnow(c, w, h, dt, now)

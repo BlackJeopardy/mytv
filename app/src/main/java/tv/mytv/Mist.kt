@@ -61,6 +61,13 @@ object Mist {
 
     fun ready(ctx: Context): Boolean = (0 until COUNT).all { file(ctx, it) != null }
 
+    /** Cloud color for wallpaper [index]: dark blue-grey at night, rosy around dawn and dusk, white by day. */
+    fun cloudColor(index: Int) = when (index) {
+        0, 1, 11 -> WeatherLayer.Clouds.NIGHT
+        9, 10, 2 -> WeatherLayer.Clouds.DUSK
+        else -> WeatherLayer.Clouds.DAY
+    }
+
     // ---- schedule ---------------------------------------------------------------------------------
 
     /** One day's stage start times (epoch ms, 12 of them, in order) and whether they follow the sun. */

@@ -589,8 +589,7 @@ class MainActivity : Activity() {
     // ---- Background ---------------------------------------------------------------------
 
     /** Mountainous Mist is the default once its 12 pictures are on the TV, then the six photos, then Midnight. */
-    private fun backgroundKey(): String = getSharedPreferences("home", MODE_PRIVATE).getString("background", null)
-        ?: when { Cottage.ready(this) -> "cottage"; Mist.ready(this) -> "mist"; TimeOfDay.ready(this) -> "timeofday"; else -> "midnight" }
+    private fun backgroundKey(): String = Saver.homeBackground(this)
 
     // ---- Mountainous Mist ---------------------------------------------------------------
 
@@ -751,11 +750,7 @@ class MainActivity : Activity() {
             val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
             when { h < 5 || h >= 20 -> 11; h < 7 -> 1; h >= 17 -> 9; else -> 6 }
         }
-        return when (stage) {
-            0, 1, 11 -> WeatherLayer.Clouds.NIGHT
-            9, 10, 2 -> WeatherLayer.Clouds.DUSK
-            else -> WeatherLayer.Clouds.DAY
-        }
+        return Mist.cloudColor(stage)
     }
 
     fun weatherName(): String {
@@ -1097,9 +1092,7 @@ class MainActivity : Activity() {
     private var forcedSlot = 0 // preview aid: --ei slot 1..6
     private val slotChange = Runnable { applyBackground(fade = true) }
 
-    private fun photoFile(): File? = getExternalFilesDir(null)?.let { dir ->
-        listOf("background.jpg", "background.jpeg", "background.png", "background.webp").map { File(dir, it) }.firstOrNull { it.isFile }
-    }
+    private fun photoFile(): File? = Saver.photoFile(this)
 
     private fun applyBackground(fade: Boolean = false) {
         handler.removeCallbacks(slotChange)
@@ -1198,6 +1191,31 @@ class MainActivity : Activity() {
         ?: when (backgroundKey()) { "cottage" -> "Woodland Cottage"; "mist" -> "Mountainous Mist"; "timeofday" -> "Time of day"; "plex" -> "Plex artwork"; else -> "My own photo" }
 
     fun isMist() = backgroundKey() == "mist"
+
+    fun screenSaverName(): String = Saver.name(this)
+
+    fun chooseScreenSaver() {
+        val all = Saver.backgrounds()
+        val keys = listOf(Saver.MATCH) + all.map { it.first }
+        val names = listOf("Match Home background (now ${Saver.nameOf(backgroundKey())})") + all.map { (k, n) ->
+            when (k) {
+                "cottage" -> "$n (follows the season and the sun)"
+                "mist" -> "$n (follows the sun)"
+                "timeofday" -> "$n (your 6 photos)"
+                "plex" -> "$n (slideshow of what you're watching)"
+                else -> n
+            }
+        }
+        menu("Screen saver", names, keys.indexOf(Saver.choice(this))) { which ->
+            val key = keys[which]
+            if (key != Saver.MATCH && !Saver.available(this, key)) {
+                toast(if (key == "plex") "Link Plex first" else "Those pictures aren't on this TV yet")
+                return@menu
+            }
+            Saver.setChoice(this, key)
+            toast("Screen saver: ${Saver.nameOf(Saver.sceneKey(this))}")
+        }
+    }
 
     fun mistScheduleName(): String = when (Mist.mode(this)) {
         Mist.Mode.SOLAR -> "Solar aware"
